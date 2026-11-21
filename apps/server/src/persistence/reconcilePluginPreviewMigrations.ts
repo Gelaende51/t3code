@@ -34,11 +34,18 @@ import Migration95 from "./Migrations/095_TurnItemInlineWorkOutput.ts";
 import Migration96 from "./Migrations/096_RepairStaleTitleRegeneration.ts";
 import Migration97 from "./Migrations/097_IssueTrackerBindings.ts";
 import Migration98 from "./Migrations/098_ActiveShellIndexIndexes.ts";
+import Migration99 from "./Migrations/099_BackgroundRecoveryIndexes.ts";
+import Migration100 from "./Migrations/100_TurnStartReadIndexes.ts";
+import Migration101 from "./Migrations/101_DelegatedTaskReadIndexes.ts";
+import Migration102 from "./Migrations/102_ThreadItemCounts.ts";
+import Migration103 from "./Migrations/103_IssueTrackerAdditionalScopes.ts";
+import Migration104 from "./Migrations/104_ProjectionProjectsTrackedFolders.ts";
+import Migration105 from "./Migrations/105_TaskFolders.ts";
 
 // These unmerged preview builds used main's next slots. Recognize their exact
 // histories and schemas; never reinterpret an unknown build's migration ledger.
-// 96 is the ledger this branch itself wrote before upstream filled that slot.
-const legacyStarts: ReadonlyArray<number> = [67, 69, 76, 77, 80, 81, 82, 83, 88, 96];
+// 96 and 99 are ledgers this branch itself wrote before upstream filled those slots.
+const legacyStarts: ReadonlyArray<number> = [67, 69, 76, 77, 80, 81, 82, 83, 88, 96, 99];
 const legacyNames = ["PluginInstallations", "PluginEventCursors", "PluginSettings"] as const;
 const legacySchemas = [
   [
@@ -101,6 +108,13 @@ const upstream = [
   [96, "RepairStaleTitleRegeneration", Migration96],
   [97, "IssueTrackerBindings", Migration97],
   [98, "ActiveShellIndexIndexes", Migration98],
+  [99, "BackgroundRecoveryIndexes", Migration99],
+  [100, "TurnStartReadIndexes", Migration100],
+  [101, "DelegatedTaskReadIndexes", Migration101],
+  [102, "ThreadItemCounts", Migration102],
+  [103, "IssueTrackerAdditionalScopes", Migration103],
+  [104, "ProjectionProjectsTrackedFolders", Migration104],
+  [105, "TaskFolders", Migration105],
 ] as const;
 const normalize = (sql: string) => sql.trim().replace(/\s+/g, " ").toLowerCase();
 const badState = () =>

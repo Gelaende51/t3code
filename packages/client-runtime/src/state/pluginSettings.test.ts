@@ -9,12 +9,13 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { Atom, AtomRegistry } from "effect/reactivity";
 
 import {
   AVAILABLE_CONNECTION_STATE,
@@ -85,9 +86,9 @@ const makeSupervisor = Effect.fn("makeSupervisor")(function* (session: RpcSessio
   });
 });
 
-const failureTag = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
-  AsyncResult.isFailure(result)
-    ? Option.getOrUndefined(Cause.findErrorOption(result.cause) as Option.Option<{ _tag: string }>)
+const failureTag = <A, E>(exit: Exit.Exit<A, E>) =>
+  Exit.isFailure(exit)
+    ? Option.getOrUndefined(Cause.findErrorOption(exit.cause) as Option.Option<{ _tag: string }>)
         ?._tag
     : undefined;
 
@@ -207,7 +208,7 @@ describe("plugin settings on the wire", () => {
             Effect.sync(AtomRegistry.make),
             (registry) => Effect.sync(() => registry.dispose()),
           );
-          const result = yield* Effect.promise(() =>
+          const result = yield* Effect.exit(
             atoms.update.run(registry, {
               environmentId: TARGET.environmentId,
               input: { installationId: INSTALLATION_ID, changes: [{ key: "mode", value: "fast" }] },
@@ -217,7 +218,7 @@ describe("plugin settings on the wire", () => {
             expect(failureTag(result)).toBe("EnvironmentRpcUnavailableError");
             expect(calls).toEqual([]);
           } else {
-            expect(AsyncResult.isSuccess(result)).toBe(true);
+            expect(Exit.isSuccess(result)).toBe(true);
             expect(calls.map((call) => call.method)).toEqual([
               WS_METHODS.pluginsSettingsSubscribe,
               WS_METHODS.pluginsSettingsUpdate,

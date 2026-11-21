@@ -11,12 +11,13 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { Atom, AtomRegistry } from "effect/reactivity";
 
 import {
   AVAILABLE_CONNECTION_STATE,
@@ -135,12 +136,10 @@ const makeEnvironment = Effect.fn("makeEnvironment")(function* (
     Effect.map(Option.getOrThrow),
     Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
   );
-  const invoke = Effect.promise(() =>
-    atoms.invoke.run(registry, {
-      environmentId: TARGET.environmentId,
-      input: { actionId: ACTIONS[0]!.id, target: { _tag: "environment" } },
-    }),
-  );
+  const invoke = atoms.invoke.run(registry, {
+    environmentId: TARGET.environmentId,
+    input: { actionId: ACTIONS[0]!.id, target: { _tag: "environment" } },
+  });
   const snapshots = AtomRegistry.toStreamResult(
     registry,
     atoms.snapshot({ environmentId: TARGET.environmentId, input: {} }),
@@ -148,9 +147,9 @@ const makeEnvironment = Effect.fn("makeEnvironment")(function* (
   return { calls, firstList, invoke, sessionRef, snapshots, supervisor };
 });
 
-const failureTag = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
-  AsyncResult.isFailure(result)
-    ? Option.getOrUndefined(Cause.findErrorOption(result.cause) as Option.Option<{ _tag: string }>)
+const failureTag = <A, E>(exit: Exit.Exit<A, E>) =>
+  Exit.isFailure(exit)
+    ? Option.getOrUndefined(Cause.findErrorOption(exit.cause) as Option.Option<{ _tag: string }>)
         ?._tag
     : undefined;
 
@@ -164,7 +163,7 @@ describe("plugin actions on an older server", () => {
         ]) {
           const { calls, firstList, invoke } = yield* makeEnvironment(capabilities);
           expect(yield* firstList).toEqual({ actions: [] });
-          expect(failureTag(yield* invoke)).toBe("EnvironmentRpcUnavailableError");
+          expect(failureTag(yield* Effect.exit(invoke))).toBe("EnvironmentRpcUnavailableError");
           expect(calls).toEqual([]);
         }
       }),
@@ -179,8 +178,7 @@ describe("plugin actions on an older server", () => {
           pluginActions: true,
         });
         expect(yield* firstList).toEqual({ actions: ACTIONS });
-        const result = yield* invoke;
-        expect(AsyncResult.isSuccess(result) && result.value).toEqual({ message: "done" });
+        expect(yield* invoke).toEqual({ message: "done" });
         expect(calls).toEqual([WS_METHODS.pluginActionsSubscribe, WS_METHODS.pluginActionsInvoke]);
       }),
     ),
@@ -246,7 +244,7 @@ describe("plugin actions across a reconnect", () => {
           Option.some(makeSession({ repositoryIdentity: true }, oldCalls)),
         );
         expect(yield* Queue.take(lists)).toEqual({ actions: [] });
-        expect(failureTag(yield* invoke)).toBe("EnvironmentRpcUnavailableError");
+        expect(failureTag(yield* Effect.exit(invoke))).toBe("EnvironmentRpcUnavailableError");
         expect(oldCalls).toEqual([]);
 
         // Back on a server with plugin actions, the list returns.

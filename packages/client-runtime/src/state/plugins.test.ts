@@ -9,12 +9,13 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { Atom, AtomRegistry } from "effect/reactivity";
 
 import {
   AVAILABLE_CONNECTION_STATE,
@@ -226,25 +227,29 @@ const makeCommands = Effect.fn("makeCommands")(function* (session: RpcSession.Rp
   );
   const environmentId = TARGET.environmentId;
   const installationId = PluginInstallationId.make("installation-1");
-  const runAll: ReadonlyArray<() => Promise<AsyncResult.AsyncResult<unknown, unknown>>> = [
-    () => atoms.add.run(registry, { environmentId, input: { directory: "/srv/plugin" } }),
-    () => atoms.refresh.run(registry, { environmentId, input: {} }),
+  const runAll: ReadonlyArray<() => Effect.Effect<Exit.Exit<unknown, unknown>>> = [
     () =>
-      atoms.consent.run(registry, {
-        environmentId,
-        input: { installationId, digest: `sha256:${"0".repeat(64)}` },
-      }),
-    () => atoms.enable.run(registry, { environmentId, input: { installationId } }),
-    () => atoms.disable.run(registry, { environmentId, input: { installationId } }),
-    () => atoms.remove.run(registry, { environmentId, input: { installationId } }),
-    () => atoms.resume.run(registry, { environmentId, input: { installationId } }),
+      Effect.exit(atoms.add.run(registry, { environmentId, input: { directory: "/srv/plugin" } })),
+    () => Effect.exit(atoms.refresh.run(registry, { environmentId, input: {} })),
+    () =>
+      Effect.exit(
+        atoms.consent.run(registry, {
+          environmentId,
+          input: { installationId, digest: `sha256:${"0".repeat(64)}` },
+        }),
+      ),
+    () => Effect.exit(atoms.enable.run(registry, { environmentId, input: { installationId } })),
+    () => Effect.exit(atoms.disable.run(registry, { environmentId, input: { installationId } })),
+    () => Effect.exit(atoms.remove.run(registry, { environmentId, input: { installationId } })),
+    () => Effect.exit(atoms.resume.run(registry, { environmentId, input: { installationId } })),
   ];
+
   return { atoms, registry, supervisor, sessionRef, runAll, environmentId, installationId };
 });
 
-const failureTag = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
-  AsyncResult.isFailure(result)
-    ? Option.getOrUndefined(Cause.findErrorOption(result.cause) as Option.Option<{ _tag: string }>)
+const failureTag = <A, E>(exit: Exit.Exit<A, E>) =>
+  Exit.isFailure(exit)
+    ? Option.getOrUndefined(Cause.findErrorOption(exit.cause) as Option.Option<{ _tag: string }>)
         ?._tag
     : undefined;
 
@@ -259,8 +264,7 @@ describe("plugin commands", () => {
           const calls: Array<string> = [];
           const { runAll } = yield* makeCommands(recordingSession(capabilities, calls));
           for (const run of runAll) {
-            const result = yield* Effect.promise(run);
-            expect(failureTag(result)).toBe("EnvironmentRpcUnavailableError");
+            expect(failureTag(yield* run())).toBe("EnvironmentRpcUnavailableError");
           }
           expect(calls).toEqual([]);
         }
@@ -286,12 +290,12 @@ describe("plugin commands", () => {
           yield* makeCommands(newServer);
 
         // The first command holds the queue; the second waits behind it.
-        const first = yield* Effect.promise(() =>
-          atoms.refresh.run(registry, { environmentId, input: {} }),
-        ).pipe(Effect.forkChild({ startImmediately: true }));
-        const queued = yield* Effect.promise(() =>
-          atoms.disable.run(registry, { environmentId, input: { installationId } }),
-        ).pipe(Effect.forkChild({ startImmediately: true }));
+        const first = yield* atoms.refresh
+          .run(registry, { environmentId, input: {} })
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        const queued = yield* atoms.disable
+          .run(registry, { environmentId, input: { installationId } })
+          .pipe(Effect.forkChild({ startImmediately: true }));
         yield* Deferred.await(reached);
 
         // The environment reconnects to an older server before the queue moves on.
@@ -301,8 +305,10 @@ describe("plugin commands", () => {
           Option.some(recordingSession({ repositoryIdentity: true }, oldCalls)),
         );
         yield* Deferred.succeed(held, undefined);
-        expect(AsyncResult.isSuccess(yield* Fiber.join(first))).toBe(true);
-        expect(failureTag(yield* Fiber.join(queued))).toBe("EnvironmentRpcUnavailableError");
+        expect(Exit.isSuccess(yield* Effect.exit(Fiber.join(first)))).toBe(true);
+        expect(failureTag(yield* Effect.exit(Fiber.join(queued)))).toBe(
+          "EnvironmentRpcUnavailableError",
+        );
         expect(oldCalls).toEqual([]);
         expect(newCalls).toEqual([WS_METHODS.pluginsRefresh]);
       }),

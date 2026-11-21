@@ -48,6 +48,9 @@ it.effect.each([
         providerThread: undefined,
         preservedCheckpointOrdinals: [],
         sideChat: false,
+        thread: undefined,
+        repositoryScopes: [],
+        repositoryScopesWithBaseline: [],
       }),
     getCheckpointContext: () =>
       Effect.succeed({

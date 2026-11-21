@@ -119,7 +119,7 @@ const runCommands = Effect.fn("runCommands")(function* (session: RpcSession.RpcS
         }),
       () => atoms.discardUpdate.run(registry, { environmentId, input: { installationId } }),
     ],
-    (command) => Effect.promise(command),
+    (command) => Effect.exit(command()),
   );
   const list = yield* listPluginNpmPackages.pipe(
     Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
@@ -128,9 +128,9 @@ const runCommands = Effect.fn("runCommands")(function* (session: RpcSession.RpcS
   return { results, list };
 });
 
-const failureTag = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
-  AsyncResult.isFailure(result)
-    ? Option.getOrUndefined(Cause.findErrorOption(result.cause) as Option.Option<{ _tag: string }>)
+const failureTag = <A, E>(exit: Exit.Exit<A, E>) =>
+  Exit.isFailure(exit)
+    ? Option.getOrUndefined(Cause.findErrorOption(exit.cause) as Option.Option<{ _tag: string }>)
         ?._tag
     : undefined;
 
@@ -163,7 +163,7 @@ describe("plugin npm commands", () => {
         const { results, list } = yield* runCommands(
           recordingSession({ repositoryIdentity: true, plugins: true, pluginNpm: true }, calls),
         );
-        expect(results.every(AsyncResult.isSuccess)).toBe(true);
+        expect(results.every(Exit.isSuccess)).toBe(true);
         expect(Exit.isSuccess(list)).toBe(true);
         expect(calls).toEqual([
           WS_METHODS.pluginsNpmAdd,

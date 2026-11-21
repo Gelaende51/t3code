@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it, vi } from "@effect/vitest";
 import {
+  CheckpointRef,
   CheckpointScopeId,
   ProjectId,
   ProviderInstanceId,
@@ -69,6 +70,9 @@ it.effect("refreshes workspace after checkpoint capture, then records finalizati
               providerThread: undefined,
               preservedCheckpointOrdinals: [],
               sideChat: false,
+              thread: undefined,
+              repositoryScopes: [],
+              repositoryScopesWithBaseline: [],
             }),
         }),
         Layer.mock(EventSink.EventSinkV2)({
@@ -78,6 +82,7 @@ it.effect("refreshes workspace after checkpoint capture, then records finalizati
         Layer.succeed(RunFinalization.RunFinalizationObserver, {
           refresh,
           refreshAfterTurn: () => Effect.void,
+          refreshRepositories: () => Effect.void,
         }),
       ),
     ),
@@ -102,8 +107,18 @@ const finalizationLayer = (
   runId: RunId,
   steps: string[],
   refresh: (typeof RunFinalization.RunFinalizationObserver)["Service"]["refresh"],
-) =>
-  RunFinalization.layer.pipe(
+) => {
+  const usedRepositoryScopeId = CheckpointScopeId.make(`${scopeId}_api`);
+  const idleRepositoryScopeId = CheckpointScopeId.make(`${scopeId}_docs`);
+  const repositoryCheckpoint = (repositoryScopeId: CheckpointScopeId, checkpointRunId: RunId) => ({
+    scopeId: repositoryScopeId,
+    runId: checkpointRunId,
+    ordinalWithinScope: 1,
+    appRunOrdinal: null,
+    status: "ready" as const,
+    ref: CheckpointRef.make(`refs/t3/test/${repositoryScopeId}`),
+  });
+  return RunFinalization.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(EventSink.EventSinkV2)({
@@ -120,8 +135,27 @@ const finalizationLayer = (
           getCheckpointContext: () =>
             Effect.succeed({
               runs: [],
-              checkpointScopes: [{ id: scopeId, runId, kind: "root_run" as const, cwd: "/repo" }],
-              checkpoints: [],
+              checkpointScopes: [
+                { id: scopeId, runId, kind: "root_run" as const, cwd: "/repo" },
+                {
+                  id: usedRepositoryScopeId,
+                  runId,
+                  kind: "manual" as const,
+                  cwd: "/api",
+                  repositoryPath: "/api",
+                },
+                {
+                  id: idleRepositoryScopeId,
+                  runId,
+                  kind: "manual" as const,
+                  cwd: "/docs",
+                  repositoryPath: "/docs",
+                },
+              ],
+              checkpoints: [
+                repositoryCheckpoint(usedRepositoryScopeId, runId),
+                repositoryCheckpoint(idleRepositoryScopeId, RunId.make("run_before")),
+              ],
             }),
           getCheckpointCaptureContext: () =>
             Effect.succeed({
@@ -138,15 +172,23 @@ const finalizationLayer = (
               providerThread: undefined,
               preservedCheckpointOrdinals: [],
               sideChat: false,
+              thread: undefined,
+              repositoryScopes: [],
+              repositoryScopesWithBaseline: [],
             }),
         }),
         Layer.succeed(RunFinalization.RunFinalizationObserver, {
           refresh,
           refreshAfterTurn: () => Effect.void,
+          refreshRepositories: ({ cwds }) =>
+            Effect.sync(() => {
+              steps.push(`repositories:${cwds.join(",")}`);
+            }),
         }),
       ),
     ),
   );
+};
 
 it.effect("completes finalization when the post-checkpoint workspace refresh fails", () => {
   const threadId = ThreadId.make("thread_refresh_failure");
@@ -165,7 +207,8 @@ it.effect("completes finalization when the post-checkpoint workspace refresh fai
   return Effect.gen(function* () {
     const service = yield* RunFinalization.RunFinalizationService;
     yield* service.finalize({ threadId, runId, scopeId });
-    assert.deepEqual(captured, ["checkpoint", "refresh", "finalized"]);
+    // Only the tracked repository this run checkpointed is refreshed.
+    assert.deepEqual(captured, ["checkpoint", "refresh", "repositories:/api", "finalized"]);
   }).pipe(Effect.provide(layer));
 });
 
@@ -195,6 +238,7 @@ it.effect("preserves checkpoint failures without refreshing the workspace", () =
         Layer.succeed(RunFinalization.RunFinalizationObserver, {
           refresh,
           refreshAfterTurn: () => Effect.void,
+          refreshRepositories: () => Effect.void,
         }),
       ),
     ),
@@ -230,6 +274,7 @@ it.effect("preserves checkpoint context read failures without refreshing the wor
         Layer.succeed(RunFinalization.RunFinalizationObserver, {
           refresh,
           refreshAfterTurn: () => Effect.void,
+          refreshRepositories: () => Effect.void,
         }),
       ),
     ),

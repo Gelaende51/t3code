@@ -102,6 +102,7 @@ const makeLayer = (
         Layer.succeed(RunFinalization.RunFinalizationObserver, {
           refresh,
           refreshAfterTurn: () => Effect.void,
+          refreshRepositories: () => Effect.void,
         }),
       ),
     ),
